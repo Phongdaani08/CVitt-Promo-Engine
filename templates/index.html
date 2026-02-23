@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <title>C-vitt Sentinel Pro Shop</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        :root { --primary: #ffcc00; --secondary: #ff3300; --dark: #1a1a1a; }
+        body { font-family: sans-serif; background: #f0f2f5; margin: 0; padding: 0; }
+        .navbar { background: var(--dark); color: white; padding: 1rem 5%; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 100; }
+        .hero { background: linear-gradient(135deg, var(--primary), var(--secondary)); height: 150px; display: flex; flex-direction: column; justify-content: center; align-items: center; color: white; text-shadow: 2px 2px 4px rgba(0,0,0,0.2); }
+        .container { display: flex; padding: 2rem 5%; gap: 2rem; flex-wrap: wrap; }
+        #products-grid { flex: 3; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1.5rem; }
+        
+        .card { background: white; border-radius: 15px; padding: 1.5rem; text-align: center; box-shadow: 0 4px 15px rgba(0,0,0,0.05); transition: 0.3s; cursor: pointer; }
+        .card:hover { transform: translateY(-10px); }
+        .card .img-container { width: 140px; height: 140px; margin: 0 auto 10px; display: flex; align-items: center; justify-content: center; background: #fff; border-radius: 10px; overflow: hidden; }
+        .card img { width: 100%; height: 100%; object-fit: contain; transform: scale(1.3); transition: 0.3s; } 
+        
+        .sidebar { flex: 1; min-width: 300px; background: white; padding: 1.5rem; border-radius: 15px; height: fit-content; position: sticky; top: 100px; }
+        .btn { background: var(--secondary); color: white; border: none; padding: 10px; border-radius: 25px; cursor: pointer; width: 100%; font-weight: bold; margin-top: 10px; }
+        #member-name { color: green; font-weight: bold; display: block; margin-top: 5px; }
+        .receipt-overlay { display: none; position: fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); z-index:200; align-items:center; justify-content:center; }
+        .receipt-card { background:white; padding:2rem; border-radius:15px; width:300px; text-align:center; }
+        
+        .qty-btn { background: #eee; border: none; padding: 2px 8px; border-radius: 5px; cursor: pointer; font-weight: bold; margin: 0 5px; }
+        .qty-btn:hover { background: #ddd; }
+        
+        /* สไตล์ปุ่มสมัครสมาชิกใหม่ */
+        .reg-btn { background: #4CAF50; color: white; border: none; padding: 5px 10px; border-radius: 5px; cursor: pointer; font-size: 0.7rem; margin-top: 8px; font-weight: bold; }
+        .reg-btn:hover { background: #45a049; }
+    </style>
+</head>
+<body>
+
+<div class="navbar">
+    <div><i class="fas fa-shield-alt"></i> SENTINEL POS v2</div>
+    <div id="cart-count">ตะกร้า: 0 ชิ้น</div>
+</div>
+
+<div class="hero">
+    <h1>C-vitt Official Store</h1>
+    <p>ยิ่งซื้อ ยิ่งลด (เฉพาะขนาด 140ml จำกัด 10 ชุด)</p>
+</div>
+
+<div class="container">
+    <div id="products-grid"></div>
+
+    <div class="sidebar">
+        <div style="background:#fffde7; padding:10px; border-radius:10px; margin-bottom:15px; display: flex; flex-direction: column;">
+            <label>เบอร์โทรสมาชิก:</label>
+            <input type="text" id="phone" placeholder="ระบุเบอร์โทร" onchange="validateMember()" style="width:95%; padding:5px; border: 1px solid #ccc; border-radius: 5px;">
+            <span id="member-name"></span>
+            
+            <button class="reg-btn" onclick="registerMember()"><i class="fas fa-user-plus"></i> สมัครสมาชิกใหม่</button>
+            
+            <label style="margin-top: 10px;">
+                <input type="checkbox" id="is_member" disabled> ใช้สิทธิ์สมาชิก 
+                <small style="display:block; font-size:10px; color:gray;">(ระบบจะติ๊กให้อัตโนมัติเมื่อพบเบอร์สมาชิก)</small>
+            </label>
+        </div>
+        <h3>รายการสินค้า</h3>
+        <div id="cart-list"></div>
+        <hr>
+        <h4>ยอดรวม: <span id="temp-total">0.00</span> บาท</h4>
+        <button class="btn" onclick="checkout()">คำนวณเงิน</button>
+    </div>
+</div>
+
+<div class="receipt-overlay" id="receipt-overlay">
+    <div class="receipt-card">
+        <h3>ใบเสร็จรับเงิน</h3>
+        <div id="receipt-content"></div>
+        <button class="btn" onclick="finishBill()" style="background:green;">ปิดบิล / เริ่มใหม่</button>
+    </div>
+</div>
+
+<script>
+    let cart = [];
+    let productsList = [];
+
+    async function loadProducts() {
+        const res = await fetch('/get_products');
+        productsList = await res.json();
+        const grid = document.getElementById('products-grid');
+        grid.innerHTML = productsList.map(p => `
+            <div class="card" onclick="addToCart(${p.id})">
+                <div class="img-container">
+                    ${p.img ? `<img src="${p.img}" alt="${p.name}">` : `<i class="fas fa-image" style="font-size:2rem; color:#ccc;"></i>`}
+                </div>
+                <div style="font-size:0.8rem; color:gray;">${p.size}</div>
+                <div style="font-weight:bold; margin:5px 0;">${p.name}</div>
+                <div style="color:red;">${p.price.toFixed(2)}.-</div>
+            </div>
+        `).join('');
+    }
+
+    function addToCart(id) {
+        const product = productsList.find(p => p.id === id);
+        const item = cart.find(i => i.id === id);
+        if (item) item.qty++;
+        else cart.push({ ...product, qty: 1 });
+        renderCart();
+    }
+
+    function updateQty(index, change) {
+        cart[index].qty += change;
+        if (cart[index].qty <= 0) cart.splice(index, 1);
+        renderCart();
+    }
+
+        // แก้ไขฟังก์ชัน renderCart เพื่อให้พิมพ์ตัวเลขได้
+    function renderCart() {
+        const list = document.getElementById('cart-list');
+        const count = document.getElementById('cart-count');
+        let total = 0;
+        let totalQty = 0;
+
+        list.innerHTML = cart.map((i, index) => {
+            total += i.price * i.qty;
+            totalQty += i.qty;
+            return `
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; border-bottom:1px solid #f0f0f0; padding-bottom:5px;">
+                    <div style="flex:2;">
+                        <div style="font-weight:bold; font-size:0.85rem;">${i.name}</div>
+                        <small style="color:gray;">${(i.price * i.qty).toFixed(2)}.-</small>
+                    </div>
+                    <div style="flex:1.5; display:flex; align-items:center; justify-content:flex-end;">
+                        <button class="qty-btn" onclick="updateQty(${index}, -1)">-</button>
+                        
+                        <input type="number" 
+                            value="${i.qty}" 
+                            min="1" 
+                            onchange="manualUpdateQty(${index}, this.value)"
+                            style="width: 40px; text-align: center; border: 1px solid #ddd; border-radius: 4px; margin: 0 2px;">
+                        
+                        <button class="qty-btn" onclick="updateQty(${index}, 1)">+</button>
+                    </div>
+                </div>`;
+        }).join('');
+        
+        count.innerText = `ตะกร้า: ${totalQty} ชิ้น`;
+        document.getElementById('temp-total').innerText = total.toFixed(2);
+    }
+
+    // เพิ่มฟังก์ชันใหม่สำหรับรับค่าจากการพิมพ์
+    function manualUpdateQty(index, value) {
+        let newQty = parseInt(value);
+        
+        // ดักไว้ว่าถ้าพิมพ์เลขน้อยกว่า 1 หรือไม่ใช่ตัวเลข ให้กลายเป็น 1
+        if (isNaN(newQty) || newQty < 1) {
+            newQty = 1;
+        }
+        
+        cart[index].qty = newQty;
+        renderCart(); // อัปเดตการแสดงผลและยอดรวม
+    }
+
+    async function validateMember() {
+        const phone = document.getElementById('phone').value.trim();
+        const memberCheckbox = document.getElementById('is_member');
+        const memberStatus = document.getElementById('member-name');
+
+        if (!phone) {
+            memberCheckbox.checked = false;
+            memberStatus.innerText = "";
+            return;
+        }
+
+        const res = await fetch('/check_member', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({phone: phone})
+        });
+        const result = await res.json();
+
+        if (result.found) {
+            memberCheckbox.checked = true;
+            memberStatus.innerHTML = `<i class="fas fa-check-circle"></i> คุณ ${result.name}`;
+            memberStatus.style.color = "green";
+        } else {
+            memberCheckbox.checked = false;
+            memberStatus.innerText = "ไม่พบสมาชิก";
+            memberStatus.style.color = "red";
+        }
+    }
+
+    async function registerMember() {
+        const phone = prompt("กรุณากรอกเบอร์โทรศัพท์:");
+        if (!phone) return;
+        const name = prompt("กรุณากรอกชื่อสมาชิก:");
+        if (!name) return;
+
+        const res = await fetch('/register_member', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ phone: phone, name: name })
+        });
+        
+        const result = await res.json();
+        alert(result.message);
+        if (result.success) {
+            document.getElementById('phone').value = phone;
+            validateMember(); 
+        }
+    }
+
+    async function checkout() {
+        if (cart.length === 0) return alert("กรุณาเลือกสินค้าก่อน!");
+        const isMemberChecked = document.getElementById('is_member').checked;
+        const response = await fetch('/calculate', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({cart: cart, is_member: isMemberChecked})
+        });
+        const res = await response.json();
+        if (res.error) {
+            alert(res.message);
+            return;
+        }
+        document.getElementById('receipt-overlay').style.display = 'flex';
+        document.getElementById('receipt-content').innerHTML = `
+            <div style="text-align:left;">
+                <p><b>บิลเลขที่:</b> ${Math.floor(Math.random() * 10000)}</p>
+                <hr>
+                <p>ราคาปกติ: ${res.total_normal.toFixed(2)} บาท</p>
+                <p style="color:red">ส่วนลดโปรโมชั่น: -${res.discount.toFixed(2)} บาท</p>
+                <h2 style="text-align:center;">ยอดสุทธิ: ${res.final_price.toFixed(2)} บาท</h2>
+                <p style="font-size:0.75rem; color:gray; text-align:center;">(ใช้สิทธิ์โปรโมชั่นไป: ${res.sets_4} / 10 ชุด)</p>
+            </div>
+        `;
+    }
+
+    function finishBill() {
+        cart = [];
+        document.getElementById('phone').value = '';
+        document.getElementById('member-name').innerText = '';
+        document.getElementById('is_member').checked = false;
+        document.getElementById('receipt-overlay').style.display = 'none';
+        renderCart();
+    }
+
+    loadProducts();
+</script>
+</body>
+</html>
